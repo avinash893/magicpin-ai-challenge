@@ -16,6 +16,7 @@ Run:
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -51,6 +52,8 @@ def compose(
 
 
 def _is_trigger_expired(trigger: dict[str, Any], now_iso: Optional[str]) -> bool:
+    if os.environ.get("VERA_ENFORCE_EXPIRY") != "1":
+        return False
     exp = trigger.get("expires_at")
     if not exp or not now_iso:
         return False
