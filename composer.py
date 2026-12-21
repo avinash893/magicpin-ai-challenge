@@ -76,6 +76,10 @@ def _find_digest_item(category: dict[str, Any], trigger: dict[str, Any]) -> Opti
         for item in digest:
             if item.get("kind") == "compliance":
                 return item
+    if kind == "cde_opportunity":
+        for item in digest:
+            if item.get("kind") == "cde":
+                return item
     if kind == "research_digest":
         for item in digest:
             if item.get("kind") == "research":
@@ -225,7 +229,7 @@ def _compose_customer_message(
         days = payload.get("days_since_last_visit")
         focus = (payload.get("previous_focus") or prefs.get("training_focus") or "").replace("_", " ")
         last_visit = rel.get("last_visit")
-        when_bit = f"It's been {days} days" if days else f"Since {last_visit}" if last_visit else "It's been a while"
+        when_bit = f"It's been {days} days" if days else f"It's been a while since your last visit ({last_visit})" if last_visit else "It's been a while"
         offer_bit = f" We have {offer_str} active right now." if offer_str else ""
         focus_bit = f" especially if you're still aiming for {focus}" if focus else ""
         if slug == "gyms":
@@ -235,7 +239,7 @@ def _compose_customer_message(
             )
         else:
             body = (
-                f"Hi {c_name}, {biz_name} here. {when_bit} since your last visit.{offer_bit} "
+                f"Hi {c_name}, {biz_name} here. {when_bit}.{offer_bit} "
                 f"Want us to hold a slot for you this week{focus_bit}? Reply YES or STOP."
             )
         rationale = f"Warm, no-shame winback grounded in lapse trigger ({days or last_visit}) and past focus ({focus or 'general'})."
@@ -325,7 +329,7 @@ def _compose_merchant_message(
             source = item.get("source") or "official circular"
             title = item.get("title") or "Compliance update"
             summary = item.get("summary") or ""
-            actionable = item.get("actionable") or "Review your SOP before the deadline."
+            actionable = (item.get("actionable") or "Review your SOP before the deadline.").rstrip(".") + "."
             dl_bit = f" Deadline: {deadline}." if deadline else ""
             body = (
                 f"{sal}, compliance update: {title}.{dl_bit} {summary} "
@@ -475,14 +479,52 @@ def _compose_merchant_message(
         if is_imminent and val is not None and target is not None:
             gap = target - val
             hook = f"just {gap} away from {target} {metric} (currently {val})"
-        else:
+        elif val is not None or target is not None:
             hook = f"reached {val or target} {metric}"
+        else:
+            hook = f"hit a new milestone in {metric}"
         body = (
             f"{sal}, nice milestone at {biz_name}{loc_tag}: you've {hook}. "
             f"A quick thank-you post + review nudge works well right now. Want me to draft it? Reply YES."
         )
-        rationale = f"Milestone celebration using exact metric ({val} vs {target})."
+        rationale = f"Milestone celebration using verified metric ({val if val is not None else 'placeholder'} vs {target if target is not None else 'target'})."
         return body, "binary_yes_no", hook, rationale
+
+    if kind == "category_seasonal":
+        beats = category.get("seasonal_beats") or []
+        note = beats[0].get("note") if beats else "seasonal demand shift"
+        month_range = beats[0].get("month_range") if beats else "upcoming season"
+        body = (
+            f"{sal}, seasonal heads-up for {biz_name}{loc_tag} ({month_range}): {note}. "
+            f"Featuring {offer_str or catalog_offer or 'a relevant service + price offer'} on GBP early helps capture demand. "
+            f"Want me to draft a seasonal post + WhatsApp note? Reply YES."
+        )
+        rationale = f"Seasonal opportunity grounded in category seasonal_beats ({month_range}) and active offer."
+        return body, "binary_yes_no", f"seasonal window ({month_range})", rationale
+
+    if kind == "cde_opportunity":
+        item = _find_digest_item(category, trigger)
+        title = (item.get("title") if item else None) or "upcoming CDE session"
+        source = (item.get("source") if item else None) or "category calendar"
+        date_bit = f" ({item.get('date')[:10]})" if (item and item.get("date")) else ""
+        credits_bit = f", {item.get('credits')} CDE credits" if (item and item.get("credits")) else ""
+        body = (
+            f"{sal}, relevant learning opportunity: {title}{date_bit}{credits_bit}. "
+            f"{item.get('actionable') if item and item.get('actionable') else 'Worth bookmarking if relevant to your practice.'} "
+            f"Want me to send the registration summary? — {source}"
+        )
+        rationale = f"CDE opportunity citing '{source}' with schedule/credits from category digest."
+        return body, "binary_yes_no", title, rationale
+
+    if kind == "gbp_unverified":
+        stats_bit = f" ({views:,} views, {calls} calls in 30d)" if (views is not None and calls is not None) else ""
+        body = (
+            f"{sal}, quick flag: {biz_name}{loc_tag} is still unverified on Google{stats_bit} — "
+            f"unverified listings get delayed edits and miss visibility from local searches. "
+            f"Want me to walk you through the 5-minute verification checklist? Reply YES."
+        )
+        rationale = f"Targets unverified GBP signal for {biz_name} with current 30d views/calls."
+        return body, "binary_yes_no", "GBP listing unverified", rationale
 
     if kind == "curious_ask_due":
         body = (
